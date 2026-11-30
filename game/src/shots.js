@@ -70,21 +70,42 @@ export function stageShot(state, shot) {
     world.time = 0.30; // bright midday
     world.rain = 0;
     state.phase = 'playing';
-  } else if (shot === 'night') {
-    world.time = 0.72; // deep night, moon up
+  } else if (shot === 'dusk') {
+    // Dusk cover: orange-purple sky, low sun, campfire lit — and a wolf
+    // at the treeline edge, so the cover shows the threat as well as the
+    // character, the world, the HUD and everything built. Wolves spawn at
+    // dusk, so this is a real game state, not a composite.
+    world.time = 0.58;
     world.rain = 0;
-    // Wolves closing in at the firelight's edge, half in the light so
-    // their slate bodies and ember eyes read against the night.
     const pack = [
-      { dx: -180, dy: -40 }, { dx: 90, dy: -10 }, { dx: 130, dy: 170 }, { dx: -240, dy: 230 },
+      { dx: 380, dy: -150 }, { dx: -420, dy: 180 },
     ];
     threats.wolves = pack.map((p, i) => ({
       x: cx + p.dx, y: cy + p.dy, vx: 0, vy: 0,
       hp: CONFIG.WOLF_HEALTH, state: 'hunt', attackCooldown: 0,
       hitFlash: 0, lungeTimer: 0, facing: p.dx < 0 ? 1 : -1, walkCycle: i * 2.1,
     }));
-    threats.wolvesTonight = 4;
-    threats.spawnedTonight = 4;
+    threats.wolvesTonight = 2;
+    threats.spawnedTonight = 2;
+    threats.howled = true;
+    state.phase = 'playing';
+  } else if (shot === 'night') {
+    world.time = 0.72; // deep night, moon up
+    world.rain = 0;
+    // Wolves closing in at the firelight's edge, half in the light so
+    // their slate bodies and ember eyes read against the night — staged
+    // closer and larger than before, with one in the near foreground, so
+    // they stay unmistakable when the shot is shrunk to a contact sheet.
+    const pack = [
+      { dx: -150, dy: -40 }, { dx: 95, dy: -12 }, { dx: 120, dy: 150 }, { dx: -210, dy: 200 }, { dx: 240, dy: 210 },
+    ];
+    threats.wolves = pack.map((p, i) => ({
+      x: cx + p.dx, y: cy + p.dy, vx: 0, vy: 0,
+      hp: CONFIG.WOLF_HEALTH, state: 'hunt', attackCooldown: 0,
+      hitFlash: 0, lungeTimer: 0, facing: p.dx < 0 ? 1 : -1, walkCycle: i * 2.1,
+    }));
+    threats.wolvesTonight = 5;
+    threats.spawnedTonight = 5;
     threats.howled = true;
     state.phase = 'playing';
   } else if (shot === 'build') {
@@ -94,8 +115,11 @@ export function stageShot(state, shot) {
     state.phase = 'playing';
   } else if (shot === 'dawn') {
     world.time = 0.02; // first light: warm orange-purple dawn glow, 06:28
-    world.rain = 0.25;
-    world.rainTarget = 0;
+    // Heavy rain so the weather reads at a glance even when the shot is
+    // shrunk: 140 streaks at full alpha. The clock is held during the
+    // shot, so the rain stays put for the capture.
+    world.rain = 0.7;
+    world.rainTarget = 0.7;
     state.phase = 'playing';
   } else {
     return false;

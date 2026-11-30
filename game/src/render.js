@@ -305,13 +305,14 @@ function drawWolf(ctx, w, time, fire) {
   ctx.translate(w.x, w.y);
   const bob = Math.sin(w.walkCycle) * 2;
   const flash = w.hitFlash > 0;
-  // Ember glow: the wolves smoulder, so they read against the dark.
-  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
-  glow.addColorStop(0, 'rgba(255,90,26,0.45)');
+  // Ember glow: the wolves smoulder, so they read against the dark —
+  // stronger now, so they stay visible when the shot is shrunk small.
+  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 64);
+  glow.addColorStop(0, 'rgba(255,90,26,0.55)');
   glow.addColorStop(1, 'rgba(255,90,26,0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(0, 0, 54, 0, Math.PI * 2);
+  ctx.arc(0, 0, 64, 0, Math.PI * 2);
   ctx.fill();
   // Light slate-blue/grey body with a dark outline, so the shape reads at night.
   const body = flash ? '#ffffff' : '#93a5c0';
@@ -365,12 +366,12 @@ function drawWolf(ctx, w, time, fire) {
     ctx.stroke();
   }
   // Glowing amber eyes: a soft halo, then two bright dots with hot cores.
-  const eyeGlow = ctx.createRadialGradient(21 * w.facing, -8 + bob * 0.4, 1, 21 * w.facing, -8 + bob * 0.4, 15);
+  const eyeGlow = ctx.createRadialGradient(21 * w.facing, -8 + bob * 0.4, 1, 21 * w.facing, -8 + bob * 0.4, 18);
   eyeGlow.addColorStop(0, 'rgba(255,180,60,0.85)');
   eyeGlow.addColorStop(1, 'rgba(255,180,60,0)');
   ctx.fillStyle = eyeGlow;
   ctx.beginPath();
-  ctx.arc(21 * w.facing, -8 + bob * 0.4, 15, 0, Math.PI * 2);
+  ctx.arc(21 * w.facing, -8 + bob * 0.4, 18, 0, Math.PI * 2);
   ctx.fill();
   for (const [ex, ey, er] of [[24, -9, 3.4], [16, -10, 2.7]]) {
     ctx.fillStyle = '#ffd23e';
@@ -597,7 +598,7 @@ export function renderGame(r, state, time) {
   if (dark > 0.03) {
     lctx.clearRect(0, 0, W, H);
     lctx.globalCompositeOperation = 'source-over';
-    lctx.fillStyle = `rgba(8,12,30,${0.82 * dark})`;
+    lctx.fillStyle = `rgba(8,12,30,${0.72 * dark})`;
     lctx.fillRect(0, 0, W, H);
     lctx.globalCompositeOperation = 'destination-out';
     const hole = (sx, sy, radius, strength) => {
