@@ -5,9 +5,21 @@
 
 import { CONFIG } from './config.js';
 import { daylight, clockLabel, isNight } from './world.js';
-import { RECIPE_ORDER } from './crafting.js';
+import { RECIPE_ORDER, canCook } from './crafting.js';
 
-const SKY = { day: '#8ec9e8', dusk: '#e8906b', night: '#0d1526' };
+const SKY = { day: '#8ec9e8', duskOrange: '#f08a4b', duskPurple: '#8a5a9c', night: '#0d1526' };
+
+// How strongly the low sun colours the vale: 0 in full day or deep night,
+// 1 at the heart of dusk and again at dawn. Drives the warm ground wash and
+// the long shadows.
+export function duskGlow(world) {
+  const t = world.time;
+  if (t >= 0.50 && t < 0.60) return (t - 0.50) / 0.10;
+  if (t >= 0.60 && t < 0.70) return 1 - (t - 0.60) / 0.10;
+  if (t >= 0.96) return (t - 0.96) / 0.04;
+  if (t < 0.05) return 1 - t / 0.05;
+  return 0;
+}
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -25,14 +37,27 @@ function lerpColor(a, b, t) {
 }
 
 function skyColor(world) {
+  // Dusk runs day -> warm orange -> purple -> night; dawn runs it backwards.
   const t = world.time;
-  if (t < CONFIG.NIGHT_START - 0.05) return lerpColor(SKY.day, SKY.dusk, Math.max(0, (t - 0.42) / 0.13));
-  if (t < CONFIG.NIGHT_START + 0.06) return lerpColor(SKY.dusk, SKY.night, (t - (CONFIG.NIGHT_START - 0.05)) / 0.11);
+  if (t < 0.42) return SKY.day;
+  if (t < 0.52) return lerpColor(SKY.day, SKY.duskOrange, (t - 0.42) / 0.10);
+  if (t < 0.60) return lerpColor(SKY.duskOrange, SKY.duskPurple, (t - 0.52) / 0.08);
+  if (t < 0.66) return lerpColor(SKY.duskPurple, SKY.night, (t - 0.60) / 0.06);
   if (t < CONFIG.NIGHT_END) return SKY.night;
-  return lerpColor(SKY.night, SKY.day, Math.min(1, (t - CONFIG.NIGHT_END) * 8));
+  if (t < 0.985) return lerpColor(SKY.night, SKY.duskPurple, (t - CONFIG.NIGHT_END) / 0.015);
+  return lerpColor(SKY.duskPurple, SKY.day, (t - 0.985) / 0.015);
 }
 
-function drawPine(ctx, x, y, r, sway, tint, hp, maxHp) {
+// A long, soft shadow thrown east by the low sun at dusk and dawn.
+function longShadow(ctx, x, y, r, strength) {
+  const len = r * 2.6 * strength;
+  ctx.fillStyle = `rgba(20,10,5,${0.20 * strength})`;
+  ctx.beginPath();
+  ctx.ellipse(x + len * 0.55, y + 4, len * 0.6, r * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPine(ctx, x, y, r, sway, tint, hp, maxHp, dark) {
   const lean = Math.sin(sway) * 2;
   ctx.save();
   ctx.translate(x, y);
@@ -40,8 +65,8 @@ function drawPine(ctx, x, y, r, sway, tint, hp, maxHp) {
   // Trunk
   ctx.fillStyle = '#6b4a2f';
   ctx.fillRect(-4, -6, 8, 14);
-  // Three stacked triangles, tinted per tree
-  const greens = ['#2e6b34', '#357a3a', '#2a5f30'];
+  // Three stacked triangles, tinted per tree; edge-cluster pines are darker.
+  const greens = dark ? ['#1f4a26', '#245c2c', '#1a3f22'] : ['#2e6b34', '#357a3a', '#2a5f30'];
   const g = greens[Math.floor(tint * greens.length)];
   ctx.fillStyle = g;
   for (let i = 0; i < 3; i++) {
@@ -111,6 +136,113 @@ function drawGrass(ctx, x, y, r, hp) {
     ctx.quadraticCurveTo(x + i * 6, y - r, x + i * 8, y - r - 3);
     ctx.stroke();
   }
+}
+
+function drawFlower(ctx, f, time) {
+  const sway = Math.sin(time * 1.2 + f.sway) * 1.5;
+  ctx.strokeStyle = '#4a7a34';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(f.x, f.y);
+  ctx.lineTo(f.x + sway, f.y - 7);
+  ctx.stroke();
+  ctx.fillStyle = f.color;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(f.x + sway + Math.cos(a) * 3, f.y - 8 + Math.sin(a) * 3, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffd94d';
+  ctx.beginPath();
+  ctx.arc(f.x + sway, f.y - 8, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawReed(ctx, r, time) {
+  const sway = Math.sin(time * 1.4 + r.sway) * 2;
+  ctx.strokeStyle = '#5d8a3c';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(r.x, r.y);
+  ctx.quadraticCurveTo(r.x + sway, r.y - r.h * 0.6, r.x + sway * 1.4, r.y - r.h);
+  ctx.stroke();
+  ctx.fillStyle = '#8a6b45';
+  ctx.beginPath();
+  ctx.ellipse(r.x + sway * 1.4, r.y - r.h, 2.5, 6, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawShardPickup(ctx, s, time) {
+  const bob = Math.sin(time * 3 + s.bob) * 3;
+  const glow = ctx.createRadialGradient(s.x, s.y + bob, 2, s.x, s.y + bob, 26);
+  glow.addColorStop(0, 'rgba(255,122,26,0.5)');
+  glow.addColorStop(1, 'rgba(255,122,26,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(s.x, s.y + bob, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ff7a1a';
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y + bob - 10);
+  ctx.lineTo(s.x + 6, s.y + bob);
+  ctx.lineTo(s.x, s.y + bob + 10);
+  ctx.lineTo(s.x - 6, s.y + bob);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y + bob - 5);
+  ctx.lineTo(s.x + 3, s.y + bob);
+  ctx.lineTo(s.x, s.y + bob + 5);
+  ctx.lineTo(s.x - 3, s.y + bob);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawBeacon(ctx, b, time) {
+  // Stone cairn
+  ctx.fillStyle = '#8d99a5';
+  ctx.beginPath();
+  ctx.ellipse(b.x, b.y + 14, 34, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7d838c';
+  ctx.beginPath();
+  ctx.ellipse(b.x, b.y + 4, 26, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Brazier bowl
+  ctx.fillStyle = '#5d4429';
+  ctx.beginPath();
+  ctx.ellipse(b.x, b.y - 8, 24, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3a2c1c';
+  ctx.beginPath();
+  ctx.ellipse(b.x, b.y - 10, 19, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (b.lit) {
+    const fl = Math.sin(time * 9 + b.flicker) * 0.25 + 1;
+    const flame = (w, h, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(b.x - w, b.y - 10);
+      ctx.quadraticCurveTo(b.x - w * 0.7, b.y - 10 - h * 0.7, b.x, b.y - 10 - h * fl);
+      ctx.quadraticCurveTo(b.x + w * 0.7, b.y - 10 - h * 0.7, b.x + w, b.y - 10);
+      ctx.closePath();
+      ctx.fill();
+    };
+    flame(26, 62, '#ff7a1a');
+    flame(18, 46, '#ffb347');
+    flame(9, 30, '#ffe9a8');
+  } else {
+    // Unlit: a few cold embers waiting for the kindling.
+    ctx.fillStyle = '#ff7a1a';
+    ctx.beginPath(); ctx.arc(b.x - 5, b.y - 10, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(b.x + 6, b.y - 11, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#ffd27a';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(b.lit ? 'BEACON LIT' : 'BEACON', b.x, b.y + 32);
 }
 
 function drawCampfire(ctx, f, time) {
@@ -364,10 +496,18 @@ export function renderGame(r, state, time) {
 
   ctx.save();
   ctx.clearRect(0, 0, W, H);
-  // Sky-tinted ground
+  // Sky-tinted ground; at dusk and dawn a warm orange wash and a touch of
+  // purple lie over the green, so the vale stops reading as a flat meadow.
+  const dusk = duskGlow(world);
   const ground = daylight(world) > 0.6 ? '#7fae5a' : daylight(world) > 0.25 ? '#5d8a48' : '#2c4a33';
   ctx.fillStyle = ground;
   ctx.fillRect(0, 0, W, H);
+  if (dusk > 0) {
+    ctx.fillStyle = `rgba(240,138,75,${0.20 * dusk})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `rgba(138,90,156,${0.10 * dusk})`;
+    ctx.fillRect(0, 0, W, H);
+  }
   ctx.translate(-camX, -camY);
 
   // Ponds
@@ -382,11 +522,24 @@ export function renderGame(r, state, time) {
     ctx.ellipse(pond.x, pond.y, pond.r * 0.8, pond.r * 0.55, 0.2, 0.3, 1.4);
     ctx.stroke();
   }
+  // Dirt paths worn from camp out to the ponds and clusters.
+  ctx.fillStyle = 'rgba(168,128,80,0.55)';
+  for (const path of world.paths) {
+    for (const p of path) {
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 26, 15, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Reeds ring the ponds; flower meadows bloom in the open vale.
+  for (const reed of world.reeds) drawReed(ctx, reed, time);
+  for (const f of world.flowers) drawFlower(ctx, f, time);
   // Grass tufts
   for (const g of world.grass) drawGrass(ctx, g.x, g.y, g.r, g.hp);
-  // Shelters and campfires sit under the actors
+  // Shelters, campfires and Beacons sit under the actors
   for (const s of world.shelters) drawShelter(ctx, s);
   for (const f of world.campfires) drawCampfire(ctx, f, time);
+  for (const b of world.beacons) drawBeacon(ctx, b, time);
   // Nodes, sorted by y so nearer things overlap correctly
   const nodes = [
     ...world.trees.map((n) => ({ n, k: 'tree' })),
@@ -394,12 +547,16 @@ export function renderGame(r, state, time) {
     ...world.bushes.map((n) => ({ n, k: 'bush' })),
   ].sort((a, b) => a.n.y - b.n.y);
   for (const { n, k } of nodes) {
-    if (k === 'tree') drawPine(ctx, n.x, n.y, n.r, n.sway + time * 0.4, n.tint, n.hp, n.maxHp);
+    if (dusk > 0.05 && k === 'tree') longShadow(ctx, n.x, n.y, n.r, dusk);
+    if (k === 'tree') drawPine(ctx, n.x, n.y, n.r, n.sway + time * 0.4, n.tint, n.hp, n.maxHp, n.dark);
     else if (k === 'stone') drawStone(ctx, n.x, n.y, n.r, n.hp);
     else drawBush(ctx, n.x, n.y, n.r, n.hp, n.berries);
   }
+  // Ember shards dropped by slain wolves, glinting on the ground.
+  for (const s of world.shardPickups) drawShardPickup(ctx, s, time);
   // Wolves, then the keeper on top
   for (const w of threats.wolves) {
+    if (dusk > 0.05) longShadow(ctx, w.x, w.y, 20, dusk);
     let fire = null;
     let best = Infinity;
     for (const f of world.campfires) {
@@ -408,7 +565,21 @@ export function renderGame(r, state, time) {
     }
     drawWolf(ctx, w, time, fire);
   }
+  if (dusk > 0.05 && !player.dead) longShadow(ctx, player.x, player.y, 16, dusk);
   if (!player.dead) drawPlayer(ctx, player, time);
+
+  // Drifting mist banks, slow and translucent over the whole vale.
+  for (const f of world.fog) {
+    const fx = f.x + Math.sin(time * 0.05 * f.speed + f.phase) * 60;
+    const fy = f.y + Math.cos(time * 0.04 * f.speed + f.phase) * 24;
+    const g = ctx.createRadialGradient(fx, fy, 10, fx, fy, f.rx);
+    g.addColorStop(0, 'rgba(220,228,240,0.13)');
+    g.addColorStop(1, 'rgba(220,228,240,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, f.rx, f.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Floating pickup text
   ctx.font = 'bold 15px sans-serif';
@@ -439,6 +610,9 @@ export function renderGame(r, state, time) {
       lctx.fill();
     };
     for (const f of world.campfires) hole(f.x - camX, f.y - camY, CONFIG.CAMPFIRE_LIGHT, 0.95);
+    for (const b of world.beacons) {
+      if (b.lit) hole(b.x - camX, b.y - camY, CONFIG.BEACON_LIGHT, 0.95);
+    }
     if (player.torchLit) hole(player.x - camX, player.y - camY, CONFIG.TORCH_LIGHT, 0.9);
     hole(player.x - camX, player.y - camY, 110, 0.55);
     ctx.drawImage(light, 0, 0);
@@ -454,10 +628,38 @@ export function renderGame(r, state, time) {
       ctx.fillRect(f.x - camX - 220, f.y - camY - 220, 440, 440);
     }
     ctx.restore();
+    // A lit Beacon throws a tall warm glow across the night.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of world.beacons) {
+      if (!b.lit) continue;
+      const flick = 0.75 + Math.sin(time * 9 + b.flicker) * 0.1;
+      const g = ctx.createRadialGradient(b.x - camX, b.y - camY, 10, b.x - camX, b.y - camY, CONFIG.BEACON_LIGHT * 0.8);
+      g.addColorStop(0, `rgba(255,150,40,${0.26 * flick})`);
+      g.addColorStop(1, 'rgba(255,150,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x - camX - 260, b.y - camY - 260, 520, 520);
+    }
+    ctx.restore();
   }
 
-  // Sun / moon arc + stars at night
-  if (dark > 0.25) {
+  // Fireflies wake after dark, drifting green-gold over the vale.
+  if (isNight(world)) {
+    for (const f of world.fireflies) {
+      const fx = f.x + Math.sin(time * f.speed + f.phase) * 24 - camX;
+      const fy = f.y + Math.cos(time * f.speed * 0.8 + f.phase) * 18 - camY;
+      if (fx < -10 || fx > W + 10 || fy < -10 || fy > H + 10) continue;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * 2 * f.speed + f.phase));
+      ctx.fillStyle = `rgba(190,255,120,${0.8 * tw})`;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Sun / moon arc + stars at night; at dusk and dawn a low sun hangs on
+  // the horizon instead of the moon, warm and orange.
+  if (dark > 0.25 && isNight(world)) {
     const moonX = W * 0.72;
     const moonY = 70;
     ctx.fillStyle = '#f4ead0';
@@ -475,6 +677,28 @@ export function renderGame(r, state, time) {
       ctx.fillRect(sx, sy, 2, 2);
     }
     ctx.globalAlpha = 1;
+  } else if (dark > 0.25) {
+    // Low sun on the horizon at dusk / dawn.
+    const sunX = W * 0.14;
+    const sunY = 120;
+    const g = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 170);
+    g.addColorStop(0, 'rgba(255,170,80,0.55)');
+    g.addColorStop(1, 'rgba(255,170,80,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(sunX - 170, sunY - 170, 340, 340);
+    ctx.fillStyle = '#ff9d4d';
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,157,77,0.7)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(sunX + Math.cos(a) * 38, sunY + Math.sin(a) * 38);
+      ctx.lineTo(sunX + Math.cos(a) * 50, sunY + Math.sin(a) * 50);
+      ctx.stroke();
+    }
   } else if (daylight(world) > 0.6) {
     const sunX = W * (0.30 + world.time * 0.5);
     const sunY = 90;
@@ -528,6 +752,7 @@ export function renderGame(r, state, time) {
   renderHud(ctx, state, time);
   if (ui.showCraft) renderCraftMenu(ctx, state);
   if (state.phase === 'title') renderTitle(ctx, state, time);
+  if (state.phase === 'won') renderWin(ctx, state);
   if (state.phase === 'dead') renderGameOver(ctx, state);
 }
 
@@ -540,11 +765,17 @@ function renderHud(ctx, state, time) {
     : world.time < 0.06 || world.time > 0.94 ? '🌅 Dawn'
     : world.time > 0.5 ? '🌆 Dusk' : '☀️ Day';
   const statusLine = `Day ${world.day}  ·  ${clockLabel(world)}  ·  ${phaseLabel}${world.rain > 0.05 ? '  ·  🌧 Rain' : ''}`;
+  const beacon = world.beacons.find((b) => !b.lit);
+  const goalLine = world.beacons.some((b) => b.lit)
+    ? '🎯 Beacon lit — the vale is yours'
+    : beacon
+      ? `🎯 Beacon: ${player.inventory.shards}/${CONFIG.BEACON_SHARDS} shards — press K beside it to kindle`
+      : `🎯 Beacon: ${player.inventory.shards}/${CONFIG.BEACON_SHARDS} shards`;
   ctx.font = 'bold 15px sans-serif';
-  const titleW = Math.max(268, Math.ceil(ctx.measureText(statusLine).width) + 28);
+  const titleW = Math.max(268, Math.ceil(ctx.measureText(statusLine).width) + 28, Math.ceil(ctx.measureText(goalLine).width) + 28);
   ctx.fillStyle = 'rgba(20,16,12,0.72)';
   ctx.beginPath();
-  ctx.roundRect(14, 12, titleW, 64, 10);
+  ctx.roundRect(14, 12, titleW, 90, 10);
   ctx.fill();
   ctx.fillStyle = '#ffd27a';
   ctx.font = 'bold 19px Georgia, serif';
@@ -554,6 +785,9 @@ function renderHud(ctx, state, time) {
   ctx.fillStyle = '#fff8e8';
   ctx.font = 'bold 15px sans-serif';
   ctx.fillText(statusLine, 26, 60);
+  ctx.fillStyle = '#ffb347';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(goalLine, 26, 84);
 
   // Top-right: meters
   const bx = W - 268;
@@ -567,10 +801,12 @@ function renderHud(ctx, state, time) {
     { key: '🪨', label: 'Stone', n: player.inventory.stone },
     { key: '🌿', label: 'Fiber', n: player.inventory.fiber },
     { key: '🫐', label: 'Berries', n: player.inventory.berries },
+    { key: '🍒', label: 'Cooked', n: player.inventory.cooked },
+    { key: '🔶', label: 'Shards', n: player.inventory.shards },
     { key: '🔥', label: 'Torch', n: player.inventory.torch },
     { key: '🔱', label: 'Spear', n: player.inventory.spear },
   ];
-  const slotW = 92;
+  const slotW = 84;
   const totalW = slots.length * slotW + (slots.length - 1) * 8;
   let x = (W - totalW) / 2;
   const y = CONFIG.VIEW_H - 62;
@@ -593,21 +829,23 @@ function renderHud(ctx, state, time) {
   // Controls hint, top centre between the title panel and the meters
   ctx.fillStyle = 'rgba(20,16,12,0.6)';
   ctx.beginPath();
-  ctx.roundRect(360, 14, 560, 24, 8);
+  ctx.roundRect(470, 14, 480, 24, 8);
   ctx.fill();
   ctx.fillStyle = '#fff8e8';
   ctx.font = '12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('WASD move · Click / Space gather & attack · E eat berry · C craft (1-4) · M mute', 640, 30);
+  ctx.fillText('WASD move · Click/Space gather · E eat · C craft 1-6 · K kindle · M mute', 710, 30);
 }
 
 function renderCraftMenu(ctx, state) {
-  const { player } = state;
+  const { player, world } = state;
   const W = CONFIG.VIEW_W;
-  const menuW = 430;
-  const menuH = 246;
+  const menuW = 470;
+  // Five recipes plus the cooking row, which turns raw berries into cooked
+  // ones beside a campfire.
+  const menuH = 66 + (RECIPE_ORDER.length + 1) * 42 + 12;
   const x = (W - menuW) / 2;
-  const y = 120;
+  const y = 110;
   ctx.fillStyle = 'rgba(24,18,12,0.94)';
   ctx.beginPath();
   ctx.roundRect(x, y, menuW, menuH, 12);
@@ -621,7 +859,7 @@ function renderCraftMenu(ctx, state) {
   ctx.fillText('🔨 CRAFT — spend one resource, save another', W / 2, y + 32);
   ctx.font = '13px sans-serif';
   ctx.fillStyle = '#ffe9a8';
-  ctx.fillText('Keys 1–4 or click a row · C closes', W / 2, y + 52);
+  ctx.fillText('Keys 1–6 or click a row · C closes', W / 2, y + 52);
   RECIPE_ORDER.forEach((key, i) => {
     const recipe = CONFIG.RECIPES[key];
     const ry = y + 66 + i * 42;
@@ -644,6 +882,19 @@ function renderCraftMenu(ctx, state) {
     ctx.textAlign = 'right';
     ctx.fillText(costs, x + menuW - 26, ry + 23);
   });
+  // Cooking row: 3 raw berries -> 2 cooked berries, only beside a campfire.
+  const cookY = y + 66 + RECIPE_ORDER.length * 42;
+  const cookable = canCook(player, world);
+  ctx.fillStyle = cookable ? 'rgba(255,157,92,0.25)' : 'rgba(255,255,255,0.06)';
+  ctx.beginPath();
+  ctx.roundRect(x + 14, cookY, menuW - 28, 36, 8);
+  ctx.fill();
+  ctx.fillStyle = cookable ? '#fff8e8' : '#b9ac96';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('[6] Cook berries — at a campfire', x + 26, cookY + 23);
+  ctx.textAlign = 'right';
+  ctx.fillText('3 berries → 2 cooked', x + menuW - 26, cookY + 23);
 }
 
 function renderTitle(ctx, state, time) {
@@ -661,13 +912,32 @@ function renderTitle(ctx, state, time) {
   ctx.fillText('A lone keeper. A pine vale. One long night at a time.', W / 2, H / 2 - 52);
   ctx.font = '16px sans-serif';
   ctx.fillText('Gather wood, stone and berries by day — raise a campfire and a lean-to,', W / 2, H / 2 - 8);
-  ctx.fillText('and hold off the ember-wolves through the night.', W / 2, H / 2 + 16);
+  ctx.fillText('slay ember-wolves for shards, cook at the fire, and kindle the Beacon to win.', W / 2, H / 2 + 16);
   ctx.fillStyle = `rgba(255,233,168,${pulse})`;
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Click or press Enter to begin', W / 2, H / 2 + 66);
   ctx.fillStyle = '#cfd6de';
   ctx.font = '14px sans-serif';
-  ctx.fillText('WASD move · Click gather & attack · E eat · C craft · R restart', W / 2, H / 2 + 100);
+  ctx.fillText('WASD move · Click gather & attack · E eat · C craft · K kindle Beacon · R restart', W / 2, H / 2 + 100);
+}
+
+function renderWin(ctx, state) {
+  const W = CONFIG.VIEW_W;
+  const H = CONFIG.VIEW_H;
+  ctx.fillStyle = 'rgba(30,20,4,0.72)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd27a';
+  ctx.font = 'bold 52px Georgia, serif';
+  ctx.fillText('THE VALE IS LIT', W / 2, H / 2 - 60);
+  ctx.fillStyle = '#fff8e8';
+  ctx.font = '20px Georgia, serif';
+  const { world, player } = state;
+  ctx.fillText(`Asha survived ${world.day} day${world.day === 1 ? '' : 's'} and kindled the Beacon.`, W / 2, H / 2 - 16);
+  ctx.fillText(`Wolves slain: ${state.wolvesSlain} · Campfires built: ${world.campfires.length} · Cooked berries eaten: ${state.cookedEaten}`, W / 2, H / 2 + 14);
+  ctx.fillStyle = '#ffd27a';
+  ctx.font = 'bold 22px sans-serif';
+  ctx.fillText('Press R to play again', W / 2, H / 2 + 62);
 }
 
 function renderGameOver(ctx, state) {

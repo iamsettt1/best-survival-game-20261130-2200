@@ -22,7 +22,7 @@ export function stageShot(state, shot) {
   // A lived-in camp at the centre of the frame in every shot.
   player.x = cx;
   player.y = cy + 40;
-  player.inventory = { wood: 14, stone: 9, fiber: 8, berries: 6, torch: 1, spear: 1 };
+  player.inventory = { wood: 14, stone: 9, fiber: 8, berries: 6, cooked: 2, shards: 5, torch: 1, spear: 1 };
   player.spear = true;
   player.torchLit = true;
   player.health = 92;
@@ -35,6 +35,7 @@ export function stageShot(state, shot) {
   world.stones = clearNear(world.stones);
   world.bushes = clearNear(world.bushes);
   world.grass = clearNear(world.grass);
+  world.flowers = world.flowers.filter((n) => Math.hypot(n.x - cx, n.y - cy) > 260);
   const tree = (dx, dy, r) => world.trees.push({ x: cx + dx, y: cy + dy, r: r || 20, hp: 4, maxHp: 4, sway: 0.7, tint: 0.3 });
   const stone = (dx, dy) => world.stones.push({ x: cx + dx, y: cy + dy, r: 16, hp: 3, maxHp: 3, sway: 0, tint: 0 });
   const bush = (dx, dy) => world.bushes.push({ x: cx + dx, y: cy + dy, r: 16, hp: 2, maxHp: 2, berries: 3, sway: 0, tint: 0 });
@@ -47,6 +48,23 @@ export function stageShot(state, shot) {
   // The camp itself: a lit campfire and a lean-to, placed by the real code.
   world.campfires.push({ x: cx - 70, y: cy + 90, lit: true, flicker: 1.3 });
   world.shelters.push({ x: cx + 130, y: cy + 110 });
+  // An unlit Beacon beside the fire, and a pond with reeds + a flower
+  // meadow in frame so the cover shows the richer vale, not a plain field.
+  world.beacons.push({ x: cx - 90, y: cy + 230, lit: false, flicker: 2.1 });
+  world.ponds.push({ x: cx + 430, y: cy + 250, r: 90 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    world.reeds.push({ x: cx + 430 + Math.cos(a) * 86, y: cy + 250 + Math.sin(a) * 60, h: 24, sway: i });
+  }
+  const flowerColors = ['#f2f2f2', '#ffd94d', '#ff8fb0', '#c9a7e8'];
+  for (let i = 0; i < 16; i++) {
+    world.flowers.push({
+      x: cx - 380 + ((i * 37) % 140) - 70,
+      y: cy + 200 + ((i * 53) % 80) - 40,
+      color: flowerColors[i % flowerColors.length],
+      sway: i * 0.7,
+    });
+  }
 
   if (shot === 'day') {
     world.time = 0.30; // bright midday
@@ -75,7 +93,7 @@ export function stageShot(state, shot) {
     state.ui.showCraft = true;
     state.phase = 'playing';
   } else if (shot === 'dawn') {
-    world.time = 0.05; // bright first morning after the rain, 07:12
+    world.time = 0.02; // first light: warm orange-purple dawn glow, 06:28
     world.rain = 0.25;
     world.rainTarget = 0;
     state.phase = 'playing';

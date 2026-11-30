@@ -7,11 +7,11 @@ import { CONFIG } from './config.js';
 import { makeRng } from './random.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { createWorld, updateWorldClock, updateFloaters, isNight, isDusk } from './world.js';
+import { createWorld, updateWorldClock, updateFloaters, isNight, isDusk, addFloater } from './world.js';
 import { createPlayer, movePlayer, updateSurvival, eatBerry, hurtPlayer } from './player.js';
 import { harvestSwing, updateNodeShake, nearestHarvestable } from './gather.js';
-import { craft, nearCampfire, nearShelter, RECIPE_ORDER } from './crafting.js';
-import { createThreats, planNight, updateThreats, spearSwing, wolvesAlive } from './threats.js';
+import { craft, cookBerries, nearCampfire, nearShelter, nearBeacon, RECIPE_ORDER } from './crafting.js';
+import { createThreats, planNight, updateThreats, spearSwing, wolvesAlive, collectShardPickups } from './threats.js';
 import { createRenderer, renderGame } from './render.js';
 import { parseShot, stageShot } from './shots.js';
 
@@ -31,6 +31,7 @@ const state = {
   hotbarSel: 0,
   camera: { x: 0, y: 0 },
   wolvesSlain: 0,
+  cookedEaten: 0,
   lastDay: 1,
   duskPlanned: false,
   stagedShot: null,
@@ -58,6 +59,7 @@ function restartGame() {
   state.player = createPlayer(CONFIG.WORLD_W / 2, CONFIG.WORLD_H / 2 + 40);
   state.threats = createThreats(SEED + state.world.day);
   state.wolvesSlain = 0;
+  state.cookedEaten = 0;
   state.lastDay = 1;
   state.duskPlanned = false;
   state.ui.showCraft = false;
@@ -107,6 +109,10 @@ function update(dt, time) {
     if (input.wasPressed('r') || input.wasPressed('R') || input.clicked) restartGame();
     return;
   }
+  if (state.phase === 'won') {
+    if (input.wasPressed('r') || input.wasPressed('R') || input.clicked) restartGame();
+    return;
+  }
 
   // Staged shots hold their moment: the clock creeps, wolves stay put.
   if (state.stagedShot) {
@@ -126,16 +132,39 @@ function update(dt, time) {
         state.ui.showCraft = false;
       }
     }
+    if (input.wasPressed('6')) {
+      if (cookBerries(player, world, state.audio)) state.ui.showCraft = false;
+      else addFloater(world, player.x, player.y - 30, 'Cook at a campfire — need 3 berries', '#ff9d5c');
+    }
     if (input.wasPressed('Escape')) state.ui.showCraft = false;
   }
   if (input.wasPressed('e') || input.wasPressed('E')) {
-    if (eatBerry(player)) state.audio.eat();
+    const ate = eatBerry(player);
+    if (ate) {
+      state.audio.eat();
+      if (ate === 'cooked') {
+        state.cookedEaten += 1;
+        addFloater(world, player.x, player.y - 30, 'Ate a cooked berry (+48 hunger)', '#ff9d5c');
+      } else {
+        addFloater(world, player.x, player.y - 30, 'Ate a berry (+26 hunger)', '#ff7d9c');
+      }
+    }
+  }
+  // Kindling the Beacon wins the run.
+  const beacon = nearBeacon(world, player.x, player.y);
+  if (beacon && (input.wasPressed('k') || input.wasPressed('K'))) {
+    beacon.lit = true;
+    state.phase = 'won';
+    state.ui.showCraft = false;
+    state.audio.fire();
+    addFloater(world, beacon.x, beacon.y - 60, 'The Beacon is lit!', '#ffd27a');
   }
   if (input.wasPressed('m') || input.wasPressed('M')) state.audio.toggleMute();
   if (input.wasPressed('r') || input.wasPressed('R')) restartGame();
 
   // Movement + footsteps.
   movePlayer(player, input, dt);
+  collectShardPickups(world, player, state.audio);
   if (player.moving && player.stepTimer <= 0) {
     state.audio.step();
     player.stepTimer = 0.38;
@@ -195,6 +224,11 @@ window.__game = {
   get warmth() { return state.player.warmth; },
   get player() { return { x: state.player.x, y: state.player.y }; },
   get inventory() { return { ...state.player.inventory }; },
+  get shards() { return state.player.inventory.shards; },
+  get cooked() { return state.player.inventory.cooked; },
+  get beacons() { return state.world.beacons.length; },
+  get beaconLit() { return state.world.beacons.some((b) => b.lit); },
+  get won() { return state.phase === 'won'; },
   get wolves() { return wolvesAlive(state.threats); },
   get time() { return state.world.time; },
   get campfires() { return state.world.campfires.length; },

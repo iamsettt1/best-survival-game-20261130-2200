@@ -24,7 +24,7 @@ export function createPlayer(x, y) {
     dead: false,
     torchLit: false,
     spear: false,
-    inventory: { wood: 0, stone: 0, fiber: 0, berries: 0, torch: 0, spear: 0 },
+    inventory: { wood: 0, stone: 0, fiber: 0, berries: 0, cooked: 0, shards: 0, torch: 0, spear: 0 },
   };
 }
 
@@ -77,12 +77,21 @@ export function updateSurvival(player, world, night, nearFire, nearShelter, dt) 
   }
 }
 
+// Eat the best food on hand: a cooked berry first (worth far more than raw),
+// otherwise a raw berry. Returns 'cooked', 'raw', or false.
 export function eatBerry(player) {
-  if (player.inventory.berries <= 0 || player.dead) return false;
+  if (player.dead) return false;
+  if (player.inventory.cooked > 0) {
+    player.inventory.cooked -= 1;
+    player.hunger = Math.min(CONFIG.PLAYER_MAX_HUNGER, player.hunger + CONFIG.COOKED_BERRY_HUNGER);
+    player.health = Math.min(CONFIG.PLAYER_MAX_HEALTH, player.health + CONFIG.COOKED_BERRY_HEALTH);
+    return 'cooked';
+  }
+  if (player.inventory.berries <= 0) return false;
   player.inventory.berries -= 1;
   player.hunger = Math.min(CONFIG.PLAYER_MAX_HUNGER, player.hunger + CONFIG.BERRY_HUNGER);
   player.health = Math.min(CONFIG.PLAYER_MAX_HEALTH, player.health + CONFIG.BERRY_HEALTH);
-  return true;
+  return 'raw';
 }
 
 export function hurtPlayer(player, amount) {
@@ -94,5 +103,5 @@ export function hurtPlayer(player, amount) {
 
 export function inventoryCount(player) {
   const inv = player.inventory;
-  return inv.wood + inv.stone + inv.fiber + inv.berries;
+  return inv.wood + inv.stone + inv.fiber + inv.berries + inv.cooked + inv.shards;
 }

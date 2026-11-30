@@ -6,7 +6,7 @@
 import { CONFIG } from './config.js';
 import { addFloater } from './world.js';
 
-export const RECIPE_ORDER = ['campfire', 'shelter', 'torch', 'spear'];
+export const RECIPE_ORDER = ['campfire', 'shelter', 'torch', 'spear', 'beacon'];
 
 export function canAfford(player, recipeKey) {
   const recipe = CONFIG.RECIPES[recipeKey];
@@ -53,9 +53,37 @@ export function craft(player, world, recipeKey, audio) {
     player.spear = true;
     inv.spear += 1;
     addFloater(world, player.x, player.y - 30, 'Spear crafted!', '#cfd6de');
+  } else if (recipeKey === 'beacon') {
+    world.beacons.push({ x: player.x + 56 * player.facing, y: player.y + 34, lit: false, flicker: Math.random() * 10 });
+    addFloater(world, player.x, player.y - 30, 'Beacon raised! Press K beside it to kindle.', '#ffd27a');
+    audio.fire();
   }
   audio.craft();
   return true;
+}
+
+// Cooking: 3 raw berries become 2 cooked berries, but only beside a lit
+// campfire — the fire is the second step of the food chain.
+export function canCook(player, world) {
+  return player.inventory.berries >= CONFIG.COOK_BERRIES_IN
+    && nearCampfire(world, player.x, player.y);
+}
+
+export function cookBerries(player, world, audio) {
+  if (!canCook(player, world)) return false;
+  player.inventory.berries -= CONFIG.COOK_BERRIES_IN;
+  player.inventory.cooked += CONFIG.COOK_BERRIES_OUT;
+  addFloater(world, player.x, player.y - 30, `Cooked ${CONFIG.COOK_BERRIES_OUT} berries!`, '#ff9d5c');
+  audio.fire();
+  return true;
+}
+
+// The nearest unlit Beacon within kindling reach, or null.
+export function nearBeacon(world, x, y) {
+  for (const b of world.beacons) {
+    if (!b.lit && Math.hypot(b.x - x, b.y - y) < 110) return b;
+  }
+  return null;
 }
 
 export function nearCampfire(world, x, y, radius) {

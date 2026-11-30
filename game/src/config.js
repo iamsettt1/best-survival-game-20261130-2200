@@ -34,6 +34,16 @@ export const CONFIG = {
   SHELTER_REGEN: 1.4,
   BERRY_HUNGER: 26,
   BERRY_HEALTH: 4,
+  // A cooked berry is worth the fire: 3 raw berries become 2 cooked ones,
+  // each restoring far more hunger than a raw berry.
+  COOKED_BERRY_HUNGER: 48,
+  COOKED_BERRY_HEALTH: 8,
+  COOK_BERRIES_IN: 3,
+  COOK_BERRIES_OUT: 2,
+  // The Beacon is the run's goal: kindle it with ember shards won from
+  // slain ember-wolves and the vale is lit — the run is won.
+  BEACON_SHARDS: 5,
+  BEACON_LIGHT: 320,
 
   // Gathering: hits needed per node, and what each node yields.
   TREE_HITS: 4,
@@ -49,12 +59,14 @@ export const CONFIG = {
   // Campfire costs wood but saves warmth and health through the night;
   // a lean-to costs wood and fibre but heals you while you rest by it;
   // a torch costs fibre and wood but carries light with you;
-  // a spear costs wood and stone but turns a wolf fight from a rout.
+  // a spear costs wood and stone but turns a wolf fight from a rout;
+  // a Beacon costs ember shards, wood and stone, and kindling it wins the run.
   RECIPES: {
     campfire: { wood: 4, stone: 3, label: 'Campfire', key: '1' },
     shelter: { wood: 6, fiber: 4, label: 'Lean-to shelter', key: '2' },
     torch: { wood: 1, fiber: 2, label: 'Torch', key: '3' },
     spear: { wood: 2, stone: 2, label: 'Spear', key: '4' },
+    beacon: { shards: 5, wood: 6, stone: 4, label: 'Beacon — light the vale', key: '5' },
   },
   CAMPFIRE_LIGHT: 240,
   CAMPFIRE_WARM_RADIUS: 190,

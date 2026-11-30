@@ -7,6 +7,31 @@ import { CONFIG } from './config.js';
 import { makeRng, pickInRange } from './random.js';
 import { hurtPlayer } from './player.js';
 import { nearCampfire } from './crafting.js';
+import { addFloater } from './world.js';
+
+// A slain ember-wolf leaves one ember shard on the ground: walk over it to
+// pick it up. Five shards raise the Beacon that wins the run.
+export function dropEmberShard(world, x, y) {
+  world.shardPickups.push({ x, y, bob: Math.random() * Math.PI * 2 });
+  addFloater(world, x, y - 24, '+1 Ember Shard', '#ff7a1a');
+}
+
+export function collectShardPickups(world, player, audio) {
+  let got = 0;
+  world.shardPickups = world.shardPickups.filter((s) => {
+    if (Math.hypot(s.x - player.x, s.y - player.y) < 46) {
+      player.inventory.shards += 1;
+      got += 1;
+      return false;
+    }
+    return true;
+  });
+  if (got > 0) {
+    addFloater(world, player.x, player.y - 30, `+${got} Ember Shard${got > 1 ? 's' : ''}!`, '#ff7a1a');
+    audio.pickup();
+  }
+  return got;
+}
 
 export function createThreats(seed) {
   return {
@@ -133,11 +158,15 @@ export function spearSwing(threats, world, player, audio) {
     audio.hit();
     hits += 1;
   }
+  let slain = 0;
   threats.wolves = threats.wolves.filter((w) => {
     if (w.hp > 0) return true;
     audio.wolfDie();
+    dropEmberShard(world, w.x, w.y);
+    slain += 1;
     return false;
   });
+  threats.slainTotal = (threats.slainTotal || 0) + slain;
   return hits;
 }
 
