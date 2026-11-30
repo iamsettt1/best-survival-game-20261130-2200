@@ -55,9 +55,10 @@ export function stageShot(state, shot) {
   } else if (shot === 'night') {
     world.time = 0.72; // deep night, moon up
     world.rain = 0;
-    // Wolves closing in at the firelight's edge.
+    // Wolves closing in at the firelight's edge, half in the light so
+    // their slate bodies and ember eyes read against the night.
     const pack = [
-      { dx: -230, dy: -110 }, { dx: 250, dy: -60 }, { dx: 210, dy: 160 }, { dx: -220, dy: 180 },
+      { dx: -180, dy: -40 }, { dx: 90, dy: -10 }, { dx: 130, dy: 170 }, { dx: -240, dy: 230 },
     ];
     threats.wolves = pack.map((p, i) => ({
       x: cx + p.dx, y: cy + p.dy, vx: 0, vy: 0,

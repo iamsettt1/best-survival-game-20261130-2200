@@ -168,33 +168,43 @@ function drawShelter(ctx, s) {
   ctx.fillText('SHELTER', s.x, s.y + 38);
 }
 
-function drawWolf(ctx, w, time) {
+function drawWolf(ctx, w, time, fire) {
   ctx.save();
   ctx.translate(w.x, w.y);
   const bob = Math.sin(w.walkCycle) * 2;
   const flash = w.hitFlash > 0;
   // Ember glow: the wolves smoulder, so they read against the dark.
-  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
-  glow.addColorStop(0, 'rgba(255,90,26,0.30)');
+  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
+  glow.addColorStop(0, 'rgba(255,90,26,0.45)');
   glow.addColorStop(1, 'rgba(255,90,26,0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(0, 0, 46, 0, Math.PI * 2);
+  ctx.arc(0, 0, 54, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = flash ? '#ffffff' : '#5d5b70';
-  // Body, head, ears, tail — a low grey shape with ember eyes.
+  // Light slate-blue/grey body with a dark outline, so the shape reads at night.
+  const body = flash ? '#ffffff' : '#93a5c0';
+  ctx.fillStyle = body;
+  ctx.strokeStyle = '#222b3a';
+  ctx.lineWidth = 2;
+  // Body
   ctx.beginPath();
   ctx.ellipse(0, bob * 0.4, 22, 11, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+  // Head
   ctx.beginPath();
   ctx.arc(20 * w.facing, -6 + bob * 0.4, 10, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+  // Ear
   ctx.beginPath();
   ctx.moveTo(14 * w.facing, -14 + bob * 0.4);
   ctx.lineTo(18 * w.facing, -24 + bob * 0.4);
   ctx.lineTo(22 * w.facing, -13 + bob * 0.4);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
+  // Tail
   ctx.beginPath();
   ctx.moveTo(-20, 0);
   ctx.lineTo(-32, -8 + Math.sin(time * 3 + w.walkCycle) * 3);
@@ -202,7 +212,7 @@ function drawWolf(ctx, w, time) {
   ctx.closePath();
   ctx.fill();
   // Legs
-  ctx.strokeStyle = flash ? '#ffffff' : '#5d5b70';
+  ctx.strokeStyle = flash ? '#ffffff' : '#7e90a8';
   ctx.lineWidth = 4;
   for (const lx of [-12, -4, 6, 14]) {
     ctx.beginPath();
@@ -210,15 +220,36 @@ function drawWolf(ctx, w, time) {
     ctx.lineTo(lx + Math.sin(w.walkCycle + lx) * 4, 14);
     ctx.stroke();
   }
-  // Ember eyes, bright enough to spot in the dark
-  ctx.fillStyle = '#ff6a1a';
+  // Ember-orange rim on the side facing the campfire.
+  if (fire && !flash) {
+    const ang = Math.atan2(fire.y - w.y, fire.x - w.x);
+    ctx.strokeStyle = 'rgba(255,150,50,0.95)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(0, bob * 0.4, 22, 11, 0, ang - 0.85, ang + 0.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(20 * w.facing, -6 + bob * 0.4, 10, ang - 0.85, ang + 0.85);
+    ctx.stroke();
+  }
+  // Glowing amber eyes: a soft halo, then two bright dots with hot cores.
+  const eyeGlow = ctx.createRadialGradient(21 * w.facing, -8 + bob * 0.4, 1, 21 * w.facing, -8 + bob * 0.4, 15);
+  eyeGlow.addColorStop(0, 'rgba(255,180,60,0.85)');
+  eyeGlow.addColorStop(1, 'rgba(255,180,60,0)');
+  ctx.fillStyle = eyeGlow;
   ctx.beginPath();
-  ctx.arc(23 * w.facing, -8 + bob * 0.4, 3, 0, Math.PI * 2);
+  ctx.arc(21 * w.facing, -8 + bob * 0.4, 15, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,106,26,0.5)';
-  ctx.beginPath();
-  ctx.arc(23 * w.facing, -8 + bob * 0.4, 5.5, 0, Math.PI * 2);
-  ctx.fill();
+  for (const [ex, ey, er] of [[24, -9, 3.4], [16, -10, 2.7]]) {
+    ctx.fillStyle = '#ffd23e';
+    ctx.beginPath();
+    ctx.arc(ex * w.facing, ey + bob * 0.4, er, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff6d8';
+    ctx.beginPath();
+    ctx.arc(ex * w.facing, ey + bob * 0.4, er * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Health pips when hurt
   if (w.hp < CONFIG.WOLF_HEALTH) {
     ctx.fillStyle = '#ff5a5a';
@@ -368,7 +399,15 @@ export function renderGame(r, state, time) {
     else drawBush(ctx, n.x, n.y, n.r, n.hp, n.berries);
   }
   // Wolves, then the keeper on top
-  for (const w of threats.wolves) drawWolf(ctx, w, time);
+  for (const w of threats.wolves) {
+    let fire = null;
+    let best = Infinity;
+    for (const f of world.campfires) {
+      const d = Math.hypot(f.x - w.x, f.y - w.y);
+      if (d < best) { best = d; fire = f; }
+    }
+    drawWolf(ctx, w, time, fire);
+  }
   if (!player.dead) drawPlayer(ctx, player, time);
 
   // Floating pickup text
@@ -454,16 +493,16 @@ export function renderGame(r, state, time) {
     }
   }
 
-  // Rain
+  // Rain: pale streaks, bright enough to read against the green vale.
   if (world.rain > 0.05) {
-    ctx.strokeStyle = `rgba(180,200,230,${0.35 * world.rain})`;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = `rgba(200,220,245,${Math.min(0.55, 1.2 * world.rain)})`;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let i = 0; i < 90 * world.rain; i++) {
+    for (let i = 0; i < 200 * world.rain; i++) {
       const rx = (i * 137.5 + time * 420) % (W + 40) - 20;
       const ry = (i * 89.3 + time * 900) % (H + 40) - 20;
       ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 6, ry + 16);
+      ctx.lineTo(rx - 6, ry + 20);
     }
     ctx.stroke();
   }
@@ -495,10 +534,17 @@ export function renderGame(r, state, time) {
 function renderHud(ctx, state, time) {
   const { world, player } = state;
   const W = CONFIG.VIEW_W;
-  // Top-left: title + day + clock
+  // Top-left: title + day + clock; the box is sized to the measured line
+  // so a long phase/weather label (e.g. "Dawn · 🌧 Rain") never clips.
+  const phaseLabel = isNight(world) ? '🌙 Night'
+    : world.time < 0.06 || world.time > 0.94 ? '🌅 Dawn'
+    : world.time > 0.5 ? '🌆 Dusk' : '☀️ Day';
+  const statusLine = `Day ${world.day}  ·  ${clockLabel(world)}  ·  ${phaseLabel}${world.rain > 0.05 ? '  ·  🌧 Rain' : ''}`;
+  ctx.font = 'bold 15px sans-serif';
+  const titleW = Math.max(268, Math.ceil(ctx.measureText(statusLine).width) + 28);
   ctx.fillStyle = 'rgba(20,16,12,0.72)';
   ctx.beginPath();
-  ctx.roundRect(14, 12, 268, 64, 10);
+  ctx.roundRect(14, 12, titleW, 64, 10);
   ctx.fill();
   ctx.fillStyle = '#ffd27a';
   ctx.font = 'bold 19px Georgia, serif';
@@ -507,10 +553,7 @@ function renderHud(ctx, state, time) {
   ctx.fillText('EMBERFALL VALE', 26, 36);
   ctx.fillStyle = '#fff8e8';
   ctx.font = 'bold 15px sans-serif';
-  const phaseLabel = isNight(world) ? '🌙 Night'
-    : world.time < 0.06 || world.time > 0.94 ? '🌅 Dawn'
-    : world.time > 0.5 ? '🌆 Dusk' : '☀️ Day';
-  ctx.fillText(`Day ${world.day}  ·  ${clockLabel(world)}  ·  ${phaseLabel}${world.rain > 0.05 ? '  ·  🌧 Rain' : ''}`, 26, 60);
+  ctx.fillText(statusLine, 26, 60);
 
   // Top-right: meters
   const bx = W - 268;
