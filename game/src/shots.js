@@ -1,0 +1,93 @@
+// Emberfall Vale — screenshot staging. A ?shot= query starts the real game in
+// a real, staged state of the game's own code: the same world generator, the
+// same survival systems, the same render path — just pre-played so the shot
+// shows the game at its best. Default (no param) is a normal fresh game.
+
+import { CONFIG } from './config.js';
+import { isNight } from './world.js';
+
+export function parseShot() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('shot');
+}
+
+// Lay out a staged scene on top of a fresh world + player. Returns true when
+// a shot was staged.
+export function stageShot(state, shot) {
+  if (!shot) return false;
+  const { world, player, threats } = state;
+  const cx = CONFIG.WORLD_W / 2;
+  const cy = CONFIG.WORLD_H / 2;
+
+  // A lived-in camp at the centre of the frame in every shot.
+  player.x = cx;
+  player.y = cy + 40;
+  player.inventory = { wood: 14, stone: 9, fiber: 8, berries: 6, torch: 1, spear: 1 };
+  player.spear = true;
+  player.torchLit = true;
+  player.health = 92;
+  player.hunger = 78;
+  player.warmth = 88;
+
+  // Clear the middle of the vale and plant a photogenic cluster around camp.
+  const clearNear = (list) => list.filter((n) => Math.hypot(n.x - cx, n.y - cy) > 260);
+  world.trees = clearNear(world.trees);
+  world.stones = clearNear(world.stones);
+  world.bushes = clearNear(world.bushes);
+  world.grass = clearNear(world.grass);
+  const tree = (dx, dy, r) => world.trees.push({ x: cx + dx, y: cy + dy, r: r || 20, hp: 4, maxHp: 4, sway: 0.7, tint: 0.3 });
+  const stone = (dx, dy) => world.stones.push({ x: cx + dx, y: cy + dy, r: 16, hp: 3, maxHp: 3, sway: 0, tint: 0 });
+  const bush = (dx, dy) => world.bushes.push({ x: cx + dx, y: cy + dy, r: 16, hp: 2, maxHp: 2, berries: 3, sway: 0, tint: 0 });
+  const tuft = (dx, dy) => world.grass.push({ x: cx + dx, y: cy + dy, r: 9, hp: 1, maxHp: 1, sway: 0, tint: 0 });
+  tree(-190, -150); tree(-150, 120); tree(210, -120); tree(240, 130); tree(-260, 30); tree(60, -190);
+  stone(170, 60); stone(-120, -90);
+  bush(230, 200); bush(-180, 170);
+  tuft(-90, 90); tuft(90, -70); tuft(150, -20);
+
+  // The camp itself: a lit campfire and a lean-to, placed by the real code.
+  world.campfires.push({ x: cx - 70, y: cy + 90, lit: true, flicker: 1.3 });
+  world.shelters.push({ x: cx + 130, y: cy + 110 });
+
+  if (shot === 'day') {
+    world.time = 0.30; // bright midday
+    world.rain = 0;
+    state.phase = 'playing';
+  } else if (shot === 'night') {
+    world.time = 0.72; // deep night, moon up
+    world.rain = 0;
+    // Wolves closing in at the firelight's edge.
+    const pack = [
+      { dx: -230, dy: -110 }, { dx: 250, dy: -60 }, { dx: 210, dy: 160 }, { dx: -220, dy: 180 },
+    ];
+    threats.wolves = pack.map((p, i) => ({
+      x: cx + p.dx, y: cy + p.dy, vx: 0, vy: 0,
+      hp: CONFIG.WOLF_HEALTH, state: 'hunt', attackCooldown: 0,
+      hitFlash: 0, lungeTimer: 0, facing: p.dx < 0 ? 1 : -1, walkCycle: i * 2.1,
+    }));
+    threats.wolvesTonight = 4;
+    threats.spawnedTonight = 4;
+    threats.howled = true;
+    state.phase = 'playing';
+  } else if (shot === 'build') {
+    world.time = 0.22; // late morning
+    world.rain = 0;
+    state.ui.showCraft = true;
+    state.phase = 'playing';
+  } else if (shot === 'dawn') {
+    world.time = 0.05; // bright first morning after the rain, 07:12
+    world.rain = 0.25;
+    world.rainTarget = 0;
+    state.phase = 'playing';
+  } else {
+    return false;
+  }
+  // Keep the staged night a night: the clock must not tick the wolves away
+  // before the screenshot lands.
+  state.stagedShot = shot;
+  state.shotHold = 8;
+  return true;
+}
+
+export function shotWolvesVisible(state) {
+  return state.stagedShot === 'night' && !isNight(state.world) ? false : true;
+}
